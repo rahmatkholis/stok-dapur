@@ -41,6 +41,9 @@ function yr(e) {
 function br(e) {
   return Jt(e) && [`id`, `date`, `title`, `createdAt`].every(t => typeof e[t] == `string`) && [`used`, `disposed`].includes(String(e.action)) && Array.isArray(e.items) && e.items.every(e => Jt(e) && [`productId`, `productName`, `category`, `unit`].every(t => typeof e[t] == `string`) && typeof e.quantity == `number`);
 }
+function formatActivityAmount(quantity, unit) {
+  return `${quantity.toLocaleString('id-ID', { maximumFractionDigits: 4 })} ${unit}`;
+}
 function ActivityPage({
   username: username,
   products: products,
@@ -53,6 +56,7 @@ function ActivityPage({
   initialIntent: initialIntent,
   initialEntryId: initialEntryId
 }) {
+  const [usageConfirmation, setUsageConfirmation] = React.useState([]);
   let [u, d] = (0, React.useState)(`main`),
     [f, p] = (0, React.useState)(`used`),
     [m, h] = (0, React.useState)(gr()),
@@ -69,13 +73,32 @@ function ActivityPage({
   let C = (0, React.useCallback)(() => b(Qe(username)), [username]),
     w = (0, React.useRef)(addTrigger ?? 0);
   (0, React.useEffect)(() => {
-    addTrigger && addTrigger !== w.current && d(`choose`), w.current = addTrigger ?? 0;
+    if (addTrigger && addTrigger !== w.current) {
+      setUsageConfirmation([]);
+      d(`choose`);
+    }
+    w.current = addTrigger ?? 0;
   }, [addTrigger]);
+  React.useEffect(() => {
+    if (usageConfirmation.length) window.scrollTo(0, 0);
+  }, [usageConfirmation]);
   function T(e) {
     S(null), p(e), h(gr()), d(`form`);
   }
-  function E() {
-    onRefresh(), C(), d(`main`);
+  function handleActivitySaved(entry) {
+    const { activityLog, products: currentStock, productArchive } = getUserData(username);
+    if (entry.action === 'used') {
+      const affectedBatches = entry.items.map(item => productArchive[item.productId]);
+      const knownBatches = [...currentStock, ...affectedBatches];
+      setUsageConfirmation(entry.items.map((item, index) => {
+        const batch = affectedBatches[index];
+        const hasOtherBatch = knownBatches.some(other => other.id !== batch.id && other.name === batch.name);
+        return { item, batch, hasOtherBatch };
+      }));
+    }
+    onRefresh();
+    b(activityLog);
+    d('main');
   }
   function D(e) {
     onRefresh(), v(e), C();
@@ -83,13 +106,14 @@ function ActivityPage({
   function O() {
     onRefresh(), d(`main`), C();
   }
-  return u === `form` ? <div className={`fixed inset-0 z-50`} style={{
+  const page = u === `form` ? <div className={`fixed inset-0 z-50`} style={{
     background: `var(--background)`
-  }}>{<ActivityEntryForm username={username} products={products} action={f} initialProduct={x} date={m} onDateChange={h} onBack={() => d(`main`)} onSaved={E} />}</div> : u === `detail` && g ? g.action === `adjusted` ? <AdjustmentDetailPage entry={g} username={username} onOpenEntry={v} onOpenInventory={onOpenInventory} onOpenShoppingActivity={onOpenShoppingActivity} onRestored={() => {
+  }}>{<ActivityEntryForm username={username} products={products} action={f} initialProduct={x} date={m} onDateChange={h} onBack={() => d(`main`)} onSaved={handleActivitySaved} />}</div> : u === `detail` && g ? g.action === `adjusted` ? <AdjustmentDetailPage entry={g} username={username} onOpenEntry={v} onOpenInventory={onOpenInventory} onOpenShoppingActivity={onOpenShoppingActivity} onRestored={() => {
     onRefresh(), C(), d(`main`);
   }} onBack={() => d(`main`)} /> : <div className={`fixed inset-0 z-50`} style={{
     background: `var(--background)`
   }}>{<ActivityDetailPage entry={g} username={username} products={products} categories={categories} locations={locations} onBack={() => d(`main`)} onUpdated={D} onDeleted={O} key={g.id} />}</div> : <jsxRuntime.Fragment>{[<ActivityList log={y} onOpenDetail={e => {
+      setUsageConfirmation([]);
       v(e), d(`detail`);
     }} />, u === `choose` && <div className={`fixed inset-0 z-50 flex items-end justify-center`} style={{
       background: `rgba(0,0,0,0.45)`
@@ -114,6 +138,33 @@ function ActivityPage({
         }}>{[<span aria-hidden={`true`} className={`text-xl`}>{`🗑️`}</span>, <span>{[<strong className={`block text-sm`}>{`Dibuang`}</strong>, <span className={`block text-xs mt-0.5`} style={{
               color: `var(--muted-foreground)`
             }}>{`Catat satu atau beberapa produk yang dibuang`}</span>]}</span>]}</button>]}</div>}</div>]}</jsxRuntime.Fragment>;
+  const showConfirmation = u === 'main' && usageConfirmation.length > 0;
+  return <>
+    <div className={showConfirmation ? 'max-w-[480px] mx-auto px-4 pt-4' : undefined}>
+      <div className={showConfirmation ? 'rounded-xl px-4 py-3 flex items-start gap-3' : undefined}
+        style={showConfirmation ? { background: '#DCFCE7', color: '#166534' } : undefined}>
+        <div role="status" className="flex-1 min-w-0 text-sm" style={{ overflowWrap: 'anywhere' }}>
+          {showConfirmation && <>
+            <p className="font-bold">Pemakaian tersimpan</p>
+            <ul className="space-y-2 mt-1">
+              {usageConfirmation.map(({ item, batch, hasOtherBatch }) => <li key={batch.id}>
+                <span>
+                  {formatActivityAmount(item.quantity, item.unit)} {batch.name} dipakai.{' '}
+                  Sisa {formatActivityAmount(batch.quantity, batch.unit)}{hasOtherBatch ? ' di batch ini' : ''}.
+                </span>
+                {hasOtherBatch && batch.location && <span className="block text-xs">{batch.location}</span>}
+              </li>)}
+            </ul>
+          </>}
+        </div>
+        {showConfirmation && <button type="button" onClick={() => setUsageConfirmation([])}
+          aria-label="Tutup konfirmasi pemakaian" className="w-10 h-10 shrink-0 rounded-lg text-xl font-bold">
+          ×
+        </button>}
+      </div>
+    </div>
+    {page}
+  </>;
 }
 function ActivityList({
   log: entries,
@@ -675,7 +726,7 @@ function ActivityEntryForm({
   function H(t, n) {
     S(true);
     let r = addActivityEntry(username, t, n);
-    return r ? (S(false), w(r), r) : (O(), onSaved(), null);
+    return r ? (S(false), w(r), r) : (O(), onSaved(t), null);
   }
   function U(e, n) {
     let r = products.find(t => t.id === e);
