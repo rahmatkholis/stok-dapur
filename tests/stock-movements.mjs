@@ -21,6 +21,37 @@ function purchase() {
   data.shoppingItems = [{ id: 'shop', activityId: 'trip', itemId: 'egg', name: 'Telur', category: 'Segar', quantity: 10, unit: 'buah', bought: true, createdAt: '2026-10-01T00:00:00Z', receipts: [{ productId: 'p1', quantity: 10, product: product('p1'), createdAt: '2026-10-01T00:00:00Z' }] }];
   data.activityLog = [activity('adjust', 1, { action: 'adjusted', title: 'Timbang ulang', adjustment: { productId: 'p1', before: 7, after: 6 } }), activity('waste', 1, { action: 'disposed', title: 'Rusak' }), activity('use', 2, { title: 'Masak siang' })]; return data;
 }
+await test('saving usage confirms the persisted balance of each affected batch, including depleted stock', fixture(
+  product('p1', 'rice', 1000, { location: 'Rak' }),
+  product('p2', 'rice', 150, { location: 'Kulkas' })
+), async h => {
+  await h.click('✓ Aktivitas');
+  await h.click('+ Catat Aktivitas');
+  await h.click('✅Dipakai Catat bahan yang digunakan');
+  await h.set(h.field('Nama Aktivitas *'), 'Masak nasi');
+
+  for (const [available, used] of [[1000, 250], [150, 150]]) {
+    const batch = h.all('button').find(button => text(button).includes(`Stok: ${available} gram`));
+    assert(batch, `Missing batch with ${available} gram`);
+    batch.click();
+    await wait();
+    await h.set(h.field('Jumlah Beras (gram)'), used);
+    await h.click('Tambah ke Daftar');
+  }
+
+  await h.click('Simpan Pemakaian (2 batch)');
+  const confirmation = h.d.querySelector('[role="status"]');
+  assert.equal(text(confirmation.querySelector('p')), 'Pemakaian tersimpan');
+  assert.deepEqual([...confirmation.querySelectorAll('li')].map(row => [...row.children].map(text)), [
+    ['250 gram Beras dipakai. Sisa 750 gram di batch ini.', 'Rak'],
+    ['150 gram Beras dipakai. Sisa 0 gram di batch ini.', 'Kulkas']
+  ]);
+  assert.equal(h.data().productArchive.p1.quantity, 750);
+  assert.equal(h.data().productArchive.p2.quantity, 0);
+  assert.equal(h.data().activityLog.length, 1);
+  await h.click('Tutup konfirmasi pemakaian');
+  assert.equal(text(confirmation), '');
+});
 await test('stock adjustment opens directly with locked current stock and no selection gateway', fixture(product()), async h => {
   await open(h); await h.click('Sesuaikan stok'); const dialog = h.d.querySelector('[role="dialog"]');
   assert(dialog); assert(!text(dialog).includes('Apa yang perlu diperbaiki')); assert(!text(dialog).includes('Pembelian salah dicatat')); assert(!text(dialog).includes('Catatan terkait'));
